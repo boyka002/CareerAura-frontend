@@ -11,7 +11,8 @@ import {
   Cog6ToothIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  DocumentMagnifyingGlassIcon
+  DocumentMagnifyingGlassIcon,
+  ChatBubbleBottomCenterTextIcon
 } from '@heroicons/react/24/outline';
 import {
   HomeIcon as HomeIconSolid,
@@ -24,6 +25,8 @@ import {
   DocumentMagnifyingGlassIcon as DocumentMagnifyingGlassIconSolid
 } from '@heroicons/react/24/solid';
 import { useAuth } from '@/hooks/useAuth';
+import { useState } from 'react';
+import { FeedbackModal } from '@/components/Common/FeedbackModal';
 
 interface SidebarProps {
   isCollapsed: boolean;
@@ -109,6 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const router = useRouter();
   const { user } = useAuth();
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
 
   const isActive = (href: string) => {
     // Exact match for dashboard
@@ -126,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return router.pathname.startsWith(href + '/');
   };
 
-  const filteredNavigation = navigation.filter(item => 
+  const filteredNavigation = navigation.filter(item =>
     !item.requiresAuth || user
   );
 
@@ -221,6 +225,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </Link>
             );
           })}
+          {/* Feedback Button */}
+          <button
+            onClick={() => setIsFeedbackOpen(true)}
+            className={`
+              flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors group w-full
+              text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100
+              ${isCollapsed ? 'justify-center' : 'justify-start'}
+            `}
+          >
+            <ChatBubbleBottomCenterTextIcon className={`flex-shrink-0 w-5 h-5 ${isCollapsed ? '' : 'mr-3'}`} />
+            {!isCollapsed && <span className="truncate">Feedback</span>}
+          </button>
         </nav>
 
         {/* User info (collapsed state) */}
@@ -236,6 +252,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
       </div>
+
+      <FeedbackModal isOpen={isFeedbackOpen} onClose={() => setIsFeedbackOpen(false)} />
     </>
   );
 };

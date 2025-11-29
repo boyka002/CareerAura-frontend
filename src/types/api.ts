@@ -30,9 +30,9 @@ export interface User {
   website?: string;
   resumeCredits: number;
   interviewCredits: number;
-  subscriptionPlan?: 'free' | 'pro' | 'enterprise';
+  subscriptionPlan?: 'free' | 'pro' | 'enterprise' | 'premium';
   subscriptionStatus?: 'active' | 'inactive' | 'cancelled';
-  tier: 'free' | 'pro' | 'enterprise';
+  tier: 'free' | 'pro' | 'enterprise' | 'premium';
   features: UserFeature[];
   createdAt: string;
   updatedAt: string;

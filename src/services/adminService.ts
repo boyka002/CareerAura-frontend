@@ -1,5 +1,7 @@
 import { apiClient } from '@/lib/api';
-import { User, ApiResponse } from '@/types/api';
+import { User } from '@/types/api';
+import { getStoredAdminToken } from '@/lib/adminAuth';
+import type { AxiosRequestConfig } from 'axios';
 
 // Admin-specific types
 export interface AdminUser extends User {
@@ -65,12 +67,30 @@ export interface SystemHealth {
   storage: {
     status: 'available' | 'unavailable';
     usage: number; // percentage
+    details?: Record<string, any>;
   };
   api: {
+    status: string;
     responseTime: number;
     errorRate: number;
   };
+  checkedAt?: string;
 }
+
+const withAdminAuth = (config: AxiosRequestConfig = {}) => {
+  const token = getStoredAdminToken();
+  if (!token) {
+    throw new Error('Admin authentication required');
+  }
+
+  return {
+    ...config,
+    headers: {
+      ...(config.headers || {}),
+      Authorization: `Bearer ${token}`,
+    },
+  };
+};
 
 export class AdminService {
   /**
@@ -82,15 +102,14 @@ export class AdminService {
     totalPages: number;
   }> {
     try {
-      const response = await apiClient.get<AdminUser[]>('/admin/users', {
+      const { data, meta } = await apiClient.getWithMeta<AdminUser[]>('/admin/users', withAdminAuth({
         params: searchParams,
-      });
-      
-      const meta = (response as any).meta || {};
+      }));
+
       return {
-        users: Array.isArray(response) ? response : [response],
-        total: meta.total || 0,
-        totalPages: meta.totalPages || 1,
+        users: data,
+        total: meta?.total || data.length,
+        totalPages: meta?.totalPages || 1,
       };
     } catch (error) {
       console.error('Failed to get users:', error);
@@ -115,7 +134,7 @@ export class AdminService {
     }>;
   }> {
     try {
-      const response = await apiClient.get(`/admin/users/${userId}`);
+      const response = await apiClient.get(`/admin/users/${userId}`, withAdminAuth());
       return response;
     } catch (error) {
       console.error('Failed to get user details:', error);
@@ -128,7 +147,7 @@ export class AdminService {
    */
   static async blockUser(userId: string, blockData: BlockUserDto): Promise<AdminUser> {
     try {
-      const response = await apiClient.post<AdminUser>(`/admin/users/${userId}/block`, blockData);
+      const response = await apiClient.post<AdminUser>(`/admin/users/${userId}/block`, blockData, withAdminAuth());
       return response;
     } catch (error) {
       console.error('Failed to block user:', error);
@@ -141,7 +160,7 @@ export class AdminService {
    */
   static async unblockUser(userId: string): Promise<AdminUser> {
     try {
-      const response = await apiClient.post<AdminUser>(`/admin/users/${userId}/unblock`);
+      const response = await apiClient.post<AdminUser>(`/admin/users/${userId}/unblock`, undefined, withAdminAuth());
       return response;
     } catch (error) {
       console.error('Failed to unblock user:', error);
@@ -154,7 +173,7 @@ export class AdminService {
    */
   static async getAnalytics(): Promise<AnalyticsData> {
     try {
-      const response = await apiClient.get<AnalyticsData>('/admin/analytics');
+      const response = await apiClient.get<AnalyticsData>('/admin/analytics', withAdminAuth());
       return response;
     } catch (error) {
       console.error('Failed to get analytics:', error);
@@ -167,10 +186,41 @@ export class AdminService {
    */
   static async getSystemHealth(): Promise<SystemHealth> {
     try {
-      const response = await apiClient.get<SystemHealth>('/admin/system-health');
+      const response = await apiClient.get<SystemHealth>('/admin/system-health', withAdminAuth());
       return response;
     } catch (error) {
       console.error('Failed to get system health:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get dashboard stats
+   */
+  static async getStats(): Promise<AdminStats> {
+    try {
+      const response = await apiClient.get<AdminStats>('/admin/stats', withAdminAuth());
+      return response;
+    } catch (error) {
+      console.error('Failed to get admin stats:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get system logs
+   */
+  static async getSystemLogs(page: number = 1, limit: number = 50): Promise<{ logs: SystemLog[]; total: number }> {
+    try {
+      const { data, meta } = await apiClient.getWithMeta<SystemLog[]>('/admin/logs', withAdminAuth({
+        params: { page, limit },
+      }));
+      return {
+        logs: data,
+        total: meta?.total || data.length,
+      };
+    } catch (error) {
+      console.error('Failed to get system logs:', error);
       throw error;
     }
   }
@@ -181,6 +231,7 @@ export class AdminService {
   static async exportUsers(format: 'csv' | 'xlsx' = 'csv'): Promise<Blob> {
     try {
       const response = await apiClient.get(`/admin/export/users`, {
+        ...withAdminAuth(),
         params: { format },
         responseType: 'blob',
       });
@@ -201,7 +252,7 @@ export class AdminService {
     targetUsers?: 'all' | 'free' | 'pro' | 'enterprise';
   }): Promise<{ sent: number }> {
     try {
-      const response = await apiClient.post('/admin/notifications/system', notification);
+      const response = await apiClient.post('/admin/notifications/system', notification, withAdminAuth());
       return response;
     } catch (error) {
       console.error('Failed to send system notification:', error);
@@ -220,14 +271,20 @@ export const adminQueryKeys = {
 };
 
 // Custom hooks
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, UseQueryOptions } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 
-export const useAdminUsers = (searchParams: AdminUserSearchDto = {}) => {
+type QueryOpt<T> = Pick<UseQueryOptions<T>, 'enabled'>;
+
+export const useAdminUsers = (
+  searchParams: AdminUserSearchDto = {},
+  options?: QueryOpt<{ users: AdminUser[]; total: number; totalPages: number }>,
+) => {
   return useQuery({
     queryKey: adminQueryKeys.users(searchParams),
     queryFn: () => AdminService.getAllUsers(searchParams),
     staleTime: 2 * 60 * 1000, // 2 minutes
+    ...options,
   });
 };
 
@@ -240,20 +297,22 @@ export const useUserDetails = (userId: string, enabled: boolean = true) => {
   });
 };
 
-export const useAdminAnalytics = () => {
+export const useAdminAnalytics = (options?: QueryOpt<AnalyticsData>) => {
   return useQuery({
     queryKey: adminQueryKeys.analytics,
     queryFn: AdminService.getAnalytics,
     staleTime: 10 * 60 * 1000, // 10 minutes
+    ...options,
   });
 };
 
-export const useSystemHealth = () => {
+export const useSystemHealth = (options?: QueryOpt<SystemHealth>) => {
   return useQuery({
     queryKey: adminQueryKeys.systemHealth,
     queryFn: AdminService.getSystemHealth,
     staleTime: 30 * 1000, // 30 seconds
     refetchInterval: 60 * 1000, // Refetch every minute
+    ...options,
   });
 };
 
@@ -352,74 +411,37 @@ export interface SystemLog {
   metadata?: Record<string, any>;
 }
 
-export const useAdminStats = () => {
+export const useAdminStats = (options?: QueryOpt<AdminStats>) => {
   return useQuery({
     queryKey: ['admin', 'stats'],
-    queryFn: async (): Promise<AdminStats> => {
-      try {
-        const response = await apiClient.get<AdminStats>('/admin/stats');
-        return response;
-      } catch (error) {
-        console.error('Failed to get admin stats:', error);
-        // Return mock data as fallback
-        return {
-          totalUsers: 0,
-          newUsersToday: 0,
-          monthlyRevenue: 0,
-          revenueGrowth: 0,
-          activeSubscriptions: 0,
-          subscriptionGrowth: 0,
-          apiRequests24h: 0,
-          apiGrowth: 0,
-        };
-      }
-    },
+    queryFn: () => AdminService.getStats(),
     staleTime: 5 * 60 * 1000, // 5 minutes
+    ...options,
   });
 };
 
-export const useUserManagement = (page: number = 1, limit: number = 20) => {
+export const useUserManagement = (
+  params: AdminUserSearchDto = { page: 1, limit: 20 },
+  options?: QueryOpt<{ users: AdminUser[]; total: number; totalPages: number }>,
+) => {
   return useQuery({
-    queryKey: ['admin', 'user-management', page, limit],
-    queryFn: async () => {
-      try {
-        const response = await AdminService.getAllUsers({ page, limit });
-        return response;
-      } catch (error) {
-        console.error('Failed to get user management data:', error);
-        return {
-          users: [],
-          total: 0,
-          totalPages: 0,
-        };
-      }
-    },
+    queryKey: ['admin', 'user-management', params],
+    queryFn: () => AdminService.getAllUsers(params),
     staleTime: 2 * 60 * 1000, // 2 minutes
+    ...options,
   });
 };
 
-export const useSystemLogs = (page: number = 1, limit: number = 50) => {
+export const useSystemLogs = (
+  page: number = 1,
+  limit: number = 50,
+  options?: QueryOpt<{ logs: SystemLog[]; total: number }>,
+) => {
   return useQuery({
     queryKey: ['admin', 'system-logs', page, limit],
-    queryFn: async (): Promise<{ logs: SystemLog[]; total: number }> => {
-      try {
-        const response = await apiClient.get<SystemLog[]>('/admin/logs', {
-          params: { page, limit },
-        });
-        const meta = (response as any).meta || {};
-        return {
-          logs: Array.isArray(response) ? response : [response],
-          total: meta.total || 0,
-        };
-      } catch (error) {
-        console.error('Failed to get system logs:', error);
-        return {
-          logs: [],
-          total: 0,
-        };
-      }
-    },
+    queryFn: () => AdminService.getSystemLogs(page, limit),
     staleTime: 30 * 1000, // 30 seconds
     refetchInterval: 60 * 1000, // Refetch every minute
+    ...options,
   });
 };

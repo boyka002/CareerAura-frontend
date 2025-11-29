@@ -1,4 +1,5 @@
-import type { AppProps } from 'next/app';
+import type { AppProps, NextPage } from 'next/app';
+import type { ReactElement, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { Toaster } from 'react-hot-toast';
@@ -11,6 +12,7 @@ import '@/styles/globals.css';
 // Providers
 import { AuthProvider } from '@/contexts/AuthContext';
 import { AppDataProvider } from '@/contexts/AppDataContext';
+import { AdminAuthProvider } from '@/contexts/AdminAuthContext';
 import { NotificationProvider } from '@/components/Common/NotificationSystem';
 import { ErrorProvider } from '@/contexts/ErrorContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -18,6 +20,14 @@ import ErrorBoundary from '@/components/Common/ErrorBoundary';
 
 // Layout
 import { MainLayout } from '@/components/Layout/MainLayout';
+
+type NextPageWithLayout = NextPage & {
+  getLayout?: (page: ReactElement) => ReactNode;
+};
+
+type AppPropsWithLayout = AppProps & {
+  Component: NextPageWithLayout;
+};
 
 // Create a client
 const createQueryClient = () => new QueryClient({
@@ -35,10 +45,17 @@ const createQueryClient = () => new QueryClient({
   },
 });
 
-export default function App({ Component, pageProps }: AppProps) {
+export default function App({ Component, pageProps }: AppPropsWithLayout) {
   // Create a new QueryClient instance for each page load
   // This ensures that data is not shared between different users
   const [queryClient] = useState(() => createQueryClient());
+  const getLayout =
+    Component.getLayout ??
+    ((page: ReactElement) => (
+      <MainLayout>
+        {page}
+      </MainLayout>
+    ));
 
   return (
     <>
@@ -81,9 +98,9 @@ export default function App({ Component, pageProps }: AppProps) {
               <AuthProvider>
                 <AppDataProvider>
                   <NotificationProvider>
-                    <MainLayout>
-                      <Component {...pageProps} />
-                    </MainLayout>
+                    <AdminAuthProvider>
+                      {getLayout(<Component {...pageProps} />)}
+                    </AdminAuthProvider>
                   </NotificationProvider>
                 </AppDataProvider>
               </AuthProvider>

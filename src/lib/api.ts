@@ -57,9 +57,16 @@ class ApiClient {
     this.axios.interceptors.request.use(
       async (config: InternalAxiosRequestConfig) => {
         try {
-          const token = await getCurrentUserToken();
-          if (token) {
-            config.headers.Authorization = `Bearer ${token}`;
+          config.headers = config.headers || {};
+          const hasCustomAuth =
+            typeof config.headers.Authorization !== 'undefined' ||
+            typeof (config.headers as any).authorization !== 'undefined';
+
+          if (!hasCustomAuth) {
+            const token = await getCurrentUserToken();
+            if (token) {
+              config.headers.Authorization = `Bearer ${token}`;
+            }
           }
         } catch (error) {
           console.warn('Failed to get auth token:', error);
